@@ -1,4 +1,12 @@
 const test = require('node:test'), assert = require('node:assert'), C = require('../core.js');
+test('stock truck: trims correct the MAF curve and cam advice stays out', () => {
+  const T = { ...C.DEFAULTS, ...C.TRUCKS.suburban.set }, log = C.parseLog(C.demoCsv(() => 4, { stock: true })), b = C.buildRows(log, log.map);
+  assert.ok(!b.has.wb && b.has.mafHz && b.has.lt1);
+  const r = C.corrections(b, T, 'maf', 'trims'), d = r.cells[0].filter(c => c.kind === 'data');
+  assert.ok(d.length > 5 && d.every(c => Math.abs(c.pct - 4) < 0.5), JSON.stringify(d.map(c => c.pct)));
+  assert.doesNotMatch(JSON.stringify(C.checkLog(b, T)), /Truck Norris|4\.8|42 lb|running airflow/);
+  assert.equal(C.engine(T).liters.toFixed(1), '5.3'); assert.equal(C.engine({ ...T, bore: C.ENGINES[60].bore }).liters.toFixed(1), '6.0');
+});
 const S = { ...C.DEFAULTS, injectors: 'fic42' };
 const near = (a, b, tol, m) => assert.ok(Math.abs(a - b) <= tol, `${m || ''} got ${a}, wanted ${b} ±${tol}`);
 const build = csv => C.buildRows(C.parseLog(csv));

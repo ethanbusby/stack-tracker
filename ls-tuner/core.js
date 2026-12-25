@@ -18,6 +18,13 @@
     veRpm: range(400, 8000, 400), veMap: range(15, 105, 5), mafHz: range(1500, 12000, 125),
   };
 
+  // Each truck's differences from DEFAULTS. `stock` = unmodified engine with a working MAF: no VE tuning, no cam advice.
+  const TRUCKS = {
+    yukon: { name: '2004 Yukon, 6.0 swap', set: { stock: false } },
+    suburban: { name: '2011 Suburban, stock', set: { stock: true, eng: '53', bore: 3.780, injectors: 'other', tireRevs: 657, axle: 3.42, od: 0.667, revLimit: 6000, idlePark: 600, idleGear: 550 } },
+  };
+  const ENGINES = { 53: { bore: 3.780, label: '5.3 (1500)' }, 60: { bore: 4.000, label: '6.0 (2500)' } };
+
   /* ---------- Log parsing ---------- */
   function parseCsv(text) {
     const rows = []; let row = [], cell = '', q = false;
@@ -310,7 +317,7 @@
     duty: 'Back off. Check that the injector flow data is right and that fuel pressure holds under load.',
     ect: 'Let it cool. Purge air from the cooling system and check fan on temperatures.',
     iat: 'Heat soak. Data and knock from this section will not match normal driving.',
-    rpm: 'Lower the fuel cutoff or the shift RPM until the springs are confirmed.',
+    rpm: 'Lower the shift RPM or the fuel cutoff.',
     psi: 'Suspect the pump or the filter/regulator. Fix this before tuning fuel.',
   };
   const TITLES = { kr: 'Knock', lean: 'Lean under load', inj48: 'Full throttle on stock injectors', duty: 'Injectors near their limit', ect: 'Coolant too hot', iat: 'Hot intake air', rpm: 'Over the rev limit', psi: 'Low fuel pressure' };
@@ -361,14 +368,14 @@
       const all = idle.flat(), a = k => { const v = all.map(r => r[k]).filter(ok); return v.length ? v.reduce((x, y) => x + y, 0) / v.length : NaN; };
       const rpm = a('rpm'), swing = quant(all.map(r => r.rpm), 0.95) - quant(all.map(r => r.rpm), 0.05), sp = a('spark');
       const sum = `Warm idle averages ${rpm.toFixed(0)} rpm${ok(a('map')) ? `, ${a('map').toFixed(0)} kPa` : ''}${ok(sp) ? `, ${sp.toFixed(0)}° spark` : ''}, swinging about ${swing.toFixed(0)} rpm.`;
-      if (swing > 150) out.push({ id: 'hunt', level: 'warn', title: 'Idle is hunting', detail: sum, advice: 'Set base running airflow first, then VE in the idle cells. Only after that, soften the idle over/underspeed spark correction.' });
-      else if (rpm < s.idleGear - 75) out.push({ id: 'lowidle', level: 'warn', title: 'Idle is low for this cam', detail: sum, advice: `Your plan starts at ${s.idlePark} rpm in park and ${s.idleGear} in gear. Add base running airflow in small steps.` });
+      if (swing > 150) out.push({ id: 'hunt', level: 'warn', title: 'Idle is hunting', detail: sum, advice: s.stock ? 'On a stock engine, look for a vacuum leak, dirty throttle body or worn parts before touching the tune.' : 'Set base running airflow first, then VE in the idle cells. Only after that, soften the idle over/underspeed spark correction.' });
+      else if (rpm < s.idleGear - 75) out.push({ id: 'lowidle', level: 'warn', title: s.stock ? 'Idle is low' : 'Idle is low for this cam', detail: sum, advice: s.stock ? 'Check for a dirty throttle body or vacuum leak first. The stock idle settings should work.' : `Your plan starts at ${s.idlePark} rpm in park and ${s.idleGear} in gear. Add base running airflow in small steps.` });
       else out.push({ id: 'idle', level: 'info', title: 'Idle looks steady', detail: sum, advice: '' });
-      if (ok(sp) && (sp < 17 || sp > 27)) out.push({ id: 'idlespark', level: 'info', title: 'Idle spark is outside your plan', detail: `It averages ${sp.toFixed(0)}°. The plan for the Truck Norris is 20 to 24°.`, advice: 'Check the idle spark tables for park and in gear, both octane tables.' });
+      if (!s.stock && ok(sp) && (sp < 17 || sp > 27)) out.push({ id: 'idlespark', level: 'info', title: 'Idle spark is outside your plan', detail: `It averages ${sp.toFixed(0)}°. The plan for the Truck Norris is 20 to 24°.`, advice: 'Check the idle spark tables for park and in gear, both octane tables.' });
     }
     let dips = 0, last = -9, where;
     rows.forEach((r, i) => { if (i && r.rpm < 500 && r.rpm > 50 && r.t - last > 3) { const p = rows.find((q, k) => k < i && q.t >= r.t - 2); if (p && p.rpm > 900) { dips++; where = where || r.t; } last = r.t; } });
-    if (dips) out.push({ id: 'stall', level: 'warn', title: 'RPM drops toward a stall', detail: `${dips} time${dips > 1 ? 's' : ''}, first at ${clock(where)}.`, advice: 'Add base running airflow, then slow the throttle follower decay so it catches the engine when you lift.' });
+    if (dips) out.push({ id: 'stall', level: 'warn', title: 'RPM drops toward a stall', detail: `${dips} time${dips > 1 ? 's' : ''}, first at ${clock(where)}.`, advice: s.stock ? 'On a stock engine this is usually a mechanical or sensor problem. Scan for codes first.' : 'Add base running airflow, then slow the throttle follower decay so it catches the engine when you lift.' });
     return out;
   }
   const clock = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
@@ -408,8 +415,17 @@
       const f = (v, d) => v.toFixed(d);
       L.push([f(t, 3), f(rpm, 0), f(map, 1), f(tps, 1), i % 5 ? '' : f(mph, 0), f(gps, 1), f(wb, 2), f(cmd, 2), f(wot ? 24 : tps < 1 ? 22 : 34, 1), f(kr, 1), i % 10 ? '' : f(ect, 0), i % 10 ? '' : '88', f(pw, 2)].join(','));
     }
-    return L.join('\n');
+    if (!o.stock) return L.join('\n');
+    // Stock truck: no wideband, but MAF frequency and fuel trims.
+    return L.map((l, i) => {
+      if (i < 7 || i === 10 || i === 11) return l;
+      const c = l.split(','), extra = i === 7 ? [5030, 6, 7, 8, 9] : i === 8 ? ['Mass Airflow Frequency', 'Short Term Fuel Trim Bank 1', 'Long Term Fuel Trim Bank 1', 'Short Term Fuel Trim Bank 2', 'Long Term Fuel Trim Bank 2'] : i === 9 ? ['Hz', '%', '%', '%', '%'] : (() => {
+        const hz = 1500 + 600 * Math.sqrt(Number(c[5])), wot = Number(c[3]) > 75, e = wot ? 0 : (errFn ? errFn(hz) : hz > 6000 ? 4 : 1.5);
+        return [hz.toFixed(0), (rnd() * 0.8).toFixed(1), e.toFixed(1), (rnd() * 0.8).toFixed(1), e.toFixed(1)];
+      })();
+      c.splice(6, 1); return c.concat(extra).join(',');
+    }).join('\n');
   }
 
-  return { STOICH, DEFAULTS, CHANNELS, parseLog, buildRows, corrections, toTsv, applyToTable, checkLog, hazards, engine, starterVe, demoCsv, duty, nearest, clock, loaded, LEAN_WAIT };
+  return { STOICH, DEFAULTS, TRUCKS, ENGINES, CHANNELS, parseLog, buildRows, corrections, toTsv, applyToTable, checkLog, hazards, engine, starterVe, demoCsv, duty, nearest, clock, loaded, LEAN_WAIT };
 });

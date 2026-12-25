@@ -4,7 +4,22 @@ const h = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', 
 const KEY = 'ls-tuner';
 let S = {};
 try { S = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { S = {}; }
-S.set = { ...Core.DEFAULTS, ...S.set }; S.done = S.done || {}; S.rounds = S.rounds || []; S.gauges = S.gauges || []; S.learned = S.learned || [];
+// The open truck lives in S.set/done/rounds; the others wait in S.parked. Saves from before trucks existed are the Yukon's.
+const MINE = ['set', 'done', 'rounds', 'draft', 'cmdUnit'];
+if (!Core.TRUCKS[S.truck]) S.truck = 'yukon'; S.parked = S.parked || {};
+function fill() { const t = Core.TRUCKS[S.truck].set; S.set = { ...Core.DEFAULTS, ...t, ...S.set, stock: t.stock }; S.done = S.done || {}; S.rounds = S.rounds || []; }
+function switchTruck(id) {
+  if (id === S.truck || !Core.TRUCKS[id]) return;
+  S.parked[S.truck] = Object.fromEntries(MINE.map(k => [k, S[k]])); const next = S.parked[id] || {};
+  MINE.forEach(k => { S[k] = next[k]; }); delete S.parked[id]; S.truck = id; fill(); save();
+  log = built = res = null; $('#lout').hidden = true; $('#lerr').innerHTML = ''; // a log belongs to the truck it came from
+  setTruck(); show(S.tab);
+}
+function setTruck() {
+  $('#truck').value = S.truck; $('#sub').textContent = `${Core.engine(S.set).liters.toFixed(1)}L`;
+  $('#mode option[value=ve]').disabled = S.set.stock; $('#mode').value = S.set.stock ? 'maf' : 've';
+}
+fill(); S.gauges = S.gauges || []; S.learned = S.learned || [];
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage blocked: the app still works for this visit */ } }
 async function copy(text, btn) {
   let good = true;
@@ -16,8 +31,10 @@ async function copy(text, btn) {
 
 /* ---------- Tabs ---------- */
 function show(tab) {
+  S.tab = tab; save();
   $$('main>section').forEach(s => { s.hidden = s.id !== tab; });
   $$('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab));
+  $('#sub').textContent = `${Core.engine(S.set).liters.toFixed(1)}L`;
   if (tab === 'plan') renderPlan(); if (tab === 'rounds') renderRounds();
 }
 $('nav').onclick = e => { if (e.target.dataset.tab) show(e.target.dataset.tab); };
@@ -28,6 +45,36 @@ const FIELDS = [
   ['injectors', 'Injectors in the truck now', [['stock48', 'Stock 4.8'], ['fic42', '42 lb/hr set'], ['other', 'Other']]], ['injFlow', 'Injector flow (lb/hr)'], ['hp', 'Power estimate (crank hp)'],
   ['tireRevs', 'Tire revs per mile'], ['axle', 'Axle ratio'], ['revLimit', 'Rev limit (rpm)'], ['peAfr', 'WOT target (AFR)'], ['peTps', 'WOT starts at (% throttle)'],
   ['idlePark', 'Idle in park (rpm)'], ['idleGear', 'Idle in gear (rpm)'], ['maxEct', 'Coolant alarm (°F)'], ['maxIat', 'Intake air alarm (°F)'], ['maxDuty', 'Injector duty limit (%)'], ['minFuelPsi', 'Fuel pressure alarm (psi)'],
+];
+const STOCK_FIELDS = [['eng', 'Engine', Object.entries(Core.ENGINES).map(([v, e]) => [v, e.label])]].concat(FIELDS.filter(f => ['tireRevs', 'axle', 'revLimit', 'peAfr', 'peTps', 'maxEct', 'maxIat', 'maxDuty', 'minFuelPsi'].includes(f[0])));
+const STOCK_STEPS = [
+  ['Before you tune', [
+    ['s-eng', 'Confirm the engine', 'Look for the option codes on the glovebox label: LMG or LC9 is a 5.3, L96 is a 6.0. Set it in the truck details above.'],
+    ['s-ok', 'Any engine work finished: no leaks, no codes, no misfires', 'A tune can\'t fix a mechanical problem. Listen for lifter tick when warm.'],
+    ['s-maint', 'Good plugs, clean air filter, clean MAF sensor, fresh transmission fluid if it is due'],
+    ['s-lic', 'HP Tuners credits for this truck', 'It needs its own license, separate from any other vehicle. Check the cost in VCM Editor after the first read, and whether the transmission is included.'],
+    ['s-read', 'Stock tune read and saved in two places', 'Keep it untouched. It is your way back.'],
+  ]],
+  ['Baseline log, still on the stock tune', [
+    ['s-chan', 'Log these channels', 'RPM, MAP, throttle, speed, MAF in Hz and in g/s, both short and long fuel trims, commanded fueling, spark, knock retard, coolant and intake temp.'],
+    ['s-gas', 'Fill up with 93 and burn most of a tank first', 'Avoid E85 while tuning. A changing ethanol mix changes the fueling.'],
+    ['s-drive', 'Log 20 minutes: idle, town, steady highway, two firm 40 to 60 mph pulls'],
+    ['s-trim', 'Open the log in tab 3', 'If fuel trims stay within about 5%, leave the MAF curve alone. If they are further off, look for a leak or dirty sensor before correcting it.'],
+  ]],
+  ['Open it up: one change, one flash, one log', [
+    ['s-pedal', 'Throttle response: raise the driver demand table up to 10% in the middle of the pedal', 'Leave the first 10% of pedal and the top alone. This is the change you feel most. It adds response, not power.'],
+    ['s-shift', 'Transmission: slightly firmer, slightly later part-throttle shifts', 'Small steps. Keep full throttle shifts below the stock rev limit. Reduce torque management a little at most, never remove it.'],
+    ['s-afm', 'Cylinder deactivation (AFM): turn it off if you want', 'Smoother feel, a little more fuel. It won\'t repair a worn lifter, and lifters can still fail with it off.'],
+    ['s-spark', 'Spark: add 1° at a time in the high-load cells only, on 93', 'Log after each step. Any knock: go back 1 to 2°. Stop at 2° over stock without a dyno. From then on this truck must have 93.'],
+    ['s-wot', 'Full throttle fueling: leave it stock unless you have a wideband', 'The factory oxygen sensors can\'t show whether full throttle is safe.'],
+  ]],
+  ['Leave these alone', [
+    ['s-keep', 'Knock sensors, catalyst protection, emissions monitors, rev limit and fan temperatures stay stock'],
+    ['s-speed', 'Speed limiter stays at or below the tires\' speed rating'],
+  ]],
+  ['Finish', [
+    ['s-week', 'Drive a week, then log again', 'Trims within 5%, no knock on a warm engine, no codes. Save the final tune with the date in its name.'],
+  ]],
 ];
 const STEPS = [
   ['Tools', [
@@ -69,12 +116,25 @@ const STEPS = [
   ]],
 ];
 const val = x => typeof x === 'function' ? x() : x;
+const fields = list => `<details ${S.open ? 'open' : ''} id="spec"><summary>Truck details and alarm limits</summary><div class="fields" style="margin-top:10px">
+    ${list.map(([k, l, o]) => `<label>${l}${o ? `<select data-f="${k}">${o.map(([v, t]) => `<option value="${v}" ${S.set[k] === v ? 'selected' : ''}>${t}</option>`).join('')}</select>` : `<input type="number" step="any" data-f="${k}" value="${S.set[k]}">`}</label>`).join('')}
+  </div></details>`;
+const steps = list => list.map(([t, items]) => `<div class="card"><h3>${t}</h3>${items.map(([id, l, d, act]) => `<div class="check"><input type="checkbox" id="c-${id}" data-c="${id}" ${S.done[id] ? 'checked' : ''}><div><label for="c-${id}">${h(val(l))}</label>${d ? `<div class="small dim">${h(val(d))}</div>` : ''}${act ? '<button id="cpve" style="margin-top:6px">Copy VE change (%)</button>' : ''}</div></div>`).join('')}</div>`).join('');
 function renderPlan() {
+  if (S.set.stock) {
+    const e = Core.engine(S.set);
+    $('#plan').innerHTML = `<h2>Street tune: 2011 Suburban, stock engine</h2>
+    <p>You make these changes in VCM Editor, then tick them off here.</p>
+    <div class="note"><b class="t">Expect a sharper truck, not a much faster one.</b> On a stock engine most of what you feel comes from throttle and shift changes. Never load another truck's tune file into this one.</div>
+    <div class="card"><div class="nums"><div><b>${e.liters.toFixed(1)} L</b><span>${e.ci.toFixed(0)} cubic inches</span></div><div><b>${e.rpm70.toFixed(0)}</b><span>rpm at 70 mph in 6th, locked</span></div></div>
+    <p class="small dim">Engine, axle and tires are guesses until you check them below.</p>${fields(STOCK_FIELDS)}</div>${steps(STOCK_STEPS)}`;
+    return;
+  }
   const e = Core.engine(S.set), low = S.set.injectors === 'stock48';
-  $('#sub').textContent = `${e.liters.toFixed(1)}L, ${S.set.bore.toFixed(3)}" bore`;
   $('#plan').innerHTML = `
-  <h2>Base tune for your 6.0</h2>
-  <p>Starting points from your Yukon tuning plan. You make these changes in VCM Editor, then tick them off here.</p>
+  <h2>Base tune: 2004 Yukon 6.0 swap</h2>
+  <p>You make these changes in VCM Editor, then tick them off here.</p>
+  <div class="note"><b class="t">These numbers fit one engine:</b> 4.040" bore, 243 heads, Truck Norris cam, 93 octane. For any other engine, change the truck details below and don't copy the starting values.</div>
   ${low ? '<div class="note stop"><b class="t">No full throttle yet.</b> Stock 4.8 injectors run out before peak power on this engine and it will go lean.</div>' : ''}
   <div class="card"><div class="nums">
     <div><b>${e.ci.toFixed(0)} ci</b><span>${e.liters.toFixed(2)} liters</span></div>
@@ -94,7 +154,7 @@ $('#plan').addEventListener('change', e => {
   if (t.dataset.f) {
     const k = t.dataset.f, v = t.tagName === 'SELECT' ? t.value : Number(t.value);
     if (typeof v === 'number' && !(v > 0 || (v === 0 && ['deck', 'relief'].includes(k)))) { t.value = S.set[k]; return; }
-    S.set[k] = v; S.open = true; save(); renderPlan(); analyze();
+    S.set[k] = v; if (k === 'eng') S.set.bore = Core.ENGINES[v].bore; S.open = true; save(); renderPlan(); $('#sub').textContent = `${Core.engine(S.set).liters.toFixed(1)}L`; analyze();
   }
 });
 $('#plan').addEventListener('click', e => { if (e.target.id === 'cpve') copy(Core.toTsv(Core.starterVe(S.set), 'pct', S.swap), e.target); });
@@ -120,7 +180,7 @@ $('#log').innerHTML = `
   </div>`;
 $('#pick').onclick = () => $('#file').click();
 $('#file').onchange = e => { if (e.target.files[0]) openFile(e.target.files[0]); e.target.value = ''; };
-$('#demo').onclick = () => load(Core.demoCsv(), 'Made-up data', true);
+$('#demo').onclick = () => load(Core.demoCsv(null, { stock: S.set.stock }), 'Made-up data', true);
 const drop = $('#drop');
 ['dragover', 'dragleave', 'drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.toggle('on', t === 'dragover'); if (t === 'drop' && e.dataTransfer.files[0]) openFile(e.dataTransfer.files[0]); }));
 const fail = m => { $('#lerr').innerHTML = `<div class="note stop" style="margin-top:12px" role="alert">${h(m)}</div>`; };
@@ -167,14 +227,14 @@ function correct() {
     + (danger ? '<div class="note stop"><b class="t">Fix the lean or fuel supply problem first.</b> Adding VE can hide a weak pump or wrong injector data.</div>' : '')
     + (!st.cells ? `<div class="note"><b class="t">Not enough steady data.</b> No cell reached ${S.set.minSamples} readings. Hold steady speeds and loads for longer, fully warmed up.</div>` : `
     <div class="card"><div class="nums"><div><b>${st.avg.toFixed(1)}%</b><span>average error</span></div><div><b>${st.within3.toFixed(0)}%</b><span>of cells within 3%</span></div><div><b>${st.worst > 0 ? '+' : ''}${st.worst.toFixed(1)}%</b><span>worst cell</span></div><div><b>${st.cells}</b><span>cells with enough data</span></div></div>
-    <p class="small dim">${st.avg <= 3 ? (ve ? 'Close enough to move to the next step in tab 1.' : 'The MAF curve is close. Turn trims back on next.') : 'Apply this, flash, and log the same kind of drive again.'}${st.capped ? ` ${st.capped} cell${st.capped > 1 ? 's were' : ' was'} limited, so expect another round.` : ''}</p>
+    <p class="small dim">${st.avg <= (S.set.stock ? 5 : 3) ? (S.set.stock ? 'Average error is within 5%, which is normal for a stock truck. Leave the MAF curve alone.' : ve ? 'Close enough to move to the next step in tab 1.' : 'The MAF curve is close. Turn trims back on next.') : 'Apply this, flash, and log the same kind of drive again.'}${st.capped ? ` ${st.capped} cell${st.capped > 1 ? 's were' : ' was'} limited, so expect another round.` : ''}</p>
     <div class="scroll"><table class="heat">${ve ? `<tr><th>kPa \\ rpm</th>${res.xs.map(x => `<th>${x}</th>`).join('')}</tr>${res.ys.map((y, i) => `<tr><th>${y}</th>${res.cells[i].map(cell).join('')}</tr>`).join('')}` : `<tr><th>Hz</th><th>Change %</th></tr>${res.xs.map((x, i) => res.cells[0][i].kind === 'none' ? '' : `<tr><th>${x}</th>${cell(res.cells[0][i])}</tr>`).join('')}`}</table></div>
     <p class="small dim" style="margin-top:8px">Blue adds fuel, orange removes it. Italic cells are blended from their neighbors. A dot means too few readings, so no change.</p>
     <div class="row"><button class="pri" id="cp1">Copy changes (%)</button><button id="cp2">Copy as multipliers</button><label class="row small"><input type="checkbox" id="swap" ${S.swap ? 'checked' : ''}> ${ve ? 'My editor shows RPM down the side' : 'My editor shows frequency down the side'}</label></div>
-    <p class="small" style="margin-top:10px">In VCM Editor, select the whole table, then Paste Special, Multiply by %. Check one cell by hand before you save: 100 with +5.0 should become 105.</p>
+    <p class="small" style="margin-top:10px">${S.set.stock ? 'Fix leaks and dirty sensors before changing a stock MAF curve. ' : ''}In VCM Editor, select the whole table, then Paste Special, Multiply by %. Check one cell by hand before you save: 100 with +5.0 should become 105.</p>
     <details><summary>Or paste your current table and get the finished one</summary><p class="small dim">Copy the whole ${ve ? 'VE' : 'MAF'} table from VCM Editor and paste it here.</p><textarea id="cur" rows="5" aria-label="Current table"></textarea><div class="row" style="margin-top:8px"><button id="mk">Make the new table</button><span id="mkmsg" class="small" role="status"></span></div></details>
     <details><summary>Table axes</summary><p class="small dim">These must match your editor's row and column labels.</p>${ve ? axis('veRpm', 'RPM') + axis('veMap', 'MAP (kPa)') : axis('mafHz', 'Frequency (Hz)')}</details></div>
-    <div class="card"><h3>Save this round</h3><p class="small dim">Keeps the results so you can see whether the next flash helped.</p><textarea id="rnote" rows="2" placeholder="What did you change before this log?" aria-label="Round notes"></textarea><div class="row" style="margin-top:8px"><button id="sv" ${isDemo ? 'disabled' : ''}>Save round</button><span class="small dim" id="svmsg" role="status">${isDemo ? 'Made-up data can\'t be saved.' : ''}</span></div></div>`)
+    <div class="card"><h3>Save this round</h3><p class="small dim">Keeps the results so you can see whether the next flash helped.</p><textarea id="rnote" rows="2" placeholder="What did you change before this log?" aria-label="Round notes">${h(S.draft || '')}</textarea><div class="row" style="margin-top:8px"><button id="sv" ${isDemo ? 'disabled' : ''}>Save round</button><span class="small dim" id="svmsg" role="status">${isDemo ? 'Made-up data can\'t be saved.' : ''}</span></div></div>`)
     + `<p class="small dim">Used ${res.used.toLocaleString()} readings.${sk.length ? ` Left out: ${sk.map(([k, n]) => `${n.toLocaleString()} ${k}`).join(', ')}.` : ''}</p>`;
 }
 const axis = (k, l) => `<label class="lab" style="margin-bottom:8px">${l}<input data-ax="${k}" value="${S.set[k].join(', ')}"></label>`;
@@ -185,9 +245,10 @@ $('#cor').addEventListener('click', e => {
   if (id === 'mk') { try { copy(Core.applyToTable(res, $('#cur').value, S.swap), e.target); $('#mkmsg').textContent = 'The new table is on your clipboard. Paste it over the old one.'; } catch (x) { $('#mkmsg').textContent = x.message; } }
   if (id === 'sv') {
     S.rounds.push({ at: new Date().toISOString(), file: fileName, mode: res.mode, source: res.source, stats: res.stats, note: $('#rnote').value.trim(), problems: checks.findings.filter(f => f.level === 'stop').map(f => f.title) });
-    save(); e.target.disabled = true; $('#svmsg').textContent = 'Saved. See tab 4.';
+    S.draft = ''; save(); e.target.disabled = true; $('#svmsg').textContent = 'Saved. See tab 4.';
   }
 });
+$('#cor').addEventListener('input', e => { if (e.target.id === 'rnote') { S.draft = e.target.value; save(); } });
 $('#cor').addEventListener('change', e => {
   if (e.target.id === 'swap') { S.swap = e.target.checked; save(); }
   const k = e.target.dataset.ax;
@@ -195,15 +256,32 @@ $('#cor').addEventListener('change', e => {
 });
 
 /* ---------- 4. Rounds ---------- */
+const BACKUP = `<details class="card" id="bk"><summary>Back up or move to another device</summary><p class="small dim">Everything is saved only in this browser. This copies the truck picked at the top; do each truck separately. Copy a backup here, then paste it into LS Tuner on the other device.</p><button id="bkcopy">Copy backup</button><textarea id="bkin" rows="3" placeholder="Paste a backup here" aria-label="Backup to restore" style="margin-top:10px"></textarea><div class="row" style="margin-top:8px"><button id="bkload">Restore</button><span id="bkmsg" class="small" role="status">Restoring replaces the truck details and checklist, and adds any missing rounds.</span></div></details>`;
+function restore(text) {
+  let d; try { d = JSON.parse(text); } catch (e) { throw new Error('That isn\'t a full LS Tuner backup.'); }
+  if (!d || d.app !== KEY || typeof d.set !== 'object' || !Array.isArray(d.rounds)) throw new Error('That isn\'t a full LS Tuner backup.');
+  const id = d.truck === undefined ? 'yukon' : d.truck; if (!Object.hasOwn(Core.TRUCKS, id)) throw new Error('This backup is for a truck this version doesn\'t know.');
+  switchTruck(id);
+  const num = v => typeof v === 'number' && Number.isFinite(v);
+  for (const [k, def] of Object.entries({ ...Core.DEFAULTS, ...Core.TRUCKS[id].set })) { const v = d.set[k]; if (k === 'stock') continue; if (k === 'eng') { if (Object.hasOwn(Core.ENGINES, v)) S.set.eng = v; continue; } if (Array.isArray(def) ? Array.isArray(v) && v.length > 1 && v.every(num) : k === 'injectors' ? ['stock48', 'fic42', 'other'].includes(v) : typeof v === typeof def && (typeof v !== 'number' || num(v))) S.set[k] = v; }
+  S.done = {}; for (const k in d.done || {}) S.done[k] = !!d.done[k];
+  const good = d.rounds.filter(r => r && !isNaN(Date.parse(r.at)) && ['ve', 'maf'].includes(r.mode) && r.stats && ['avg', 'worst', 'within3'].every(k => num(r.stats[k])))
+    .map(r => ({ at: r.at, file: String(r.file || ''), mode: r.mode, source: r.source === 'trims' ? 'trims' : 'wb', stats: r.stats, note: String(r.note || ''), problems: Array.isArray(r.problems) ? r.problems.map(String) : [] }));
+  const add = good.filter(r => !S.rounds.some(q => q.at === r.at)); S.rounds = S.rounds.concat(add).sort((a, b) => a.at < b.at ? -1 : 1); save(); return add.length;
+}
+$('#rounds').addEventListener('click', e => {
+  if (e.target.id === 'bkcopy') copy(JSON.stringify({ app: KEY, truck: S.truck, set: S.set, done: S.done, rounds: S.rounds }), e.target);
+  if (e.target.id === 'bkload') { let m; try { const n = restore($('#bkin').value.trim()); renderRounds(); analyze(); m = `Restored. ${n} round${n === 1 ? '' : 's'} added.`; } catch (x) { m = x.message; } $('#bk').open = true; $('#bkmsg').textContent = m; }
+});
 function renderRounds() {
   const r = S.rounds;
-  $('#rounds').innerHTML = `<h2>Rounds</h2>` + (!r.length ? '<p>Nothing saved yet. Load a log in tab 3, then save the round. Each later round is compared with the one before it.</p>' : `
+  $('#rounds').innerHTML = `<h2>Rounds: ${Core.TRUCKS[S.truck].name}</h2>` + BACKUP + (!r.length ? '<p>Nothing saved yet. Load a log in tab 3, then save the round. Each later round is compared with the one before it.</p>' : `
   <div class="card scroll"><table class="list"><tr><th>Date</th><th>Table</th><th>Average error</th><th>Within 3%</th><th>Worst</th><th>Problems</th><th>Notes</th><th></th></tr>
   ${r.map((x, i) => { const p = r.slice(0, i).reverse().find(q => q.mode === x.mode && q.source === x.source), d = p ? x.stats.avg - p.stats.avg : 0;
     return `<tr><td>${new Date(x.at).toLocaleDateString()}<div class="small dim">${h(x.file)}</div></td><td>${x.mode === 've' ? 'VE' : 'MAF'}, ${x.source === 'wb' ? 'wideband' : 'trims'}</td><td>${x.stats.avg.toFixed(1)}%${p ? `<div class="small" style="color:var(${d <= 0 ? '--good' : '--stop'})">${Math.abs(d) < 0.05 ? 'no change' : `${Math.abs(d).toFixed(1)} ${d < 0 ? 'better' : 'worse'}`}</div>` : ''}</td><td>${x.stats.within3.toFixed(0)}%</td><td>${x.stats.worst.toFixed(1)}%</td><td>${h(x.problems.join(', ') || 'None')}</td><td>${h(x.note)}</td><td><button data-del="${i}">Delete</button></td></tr>`; }).join('')}</table></div>
   <p class="small dim">Compare logs from the same kind of drive. Saved only in this browser on this computer.</p>`);
 }
-$('#rounds').onclick = e => { const i = e.target.dataset.del; if (i !== undefined && confirm('Delete this round?')) { S.rounds.splice(Number(i), 1); save(); renderRounds(); } };
+$('#rounds').onclick = e => { const i = e.target.dataset.del; if (i === undefined) return; if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Tap again to delete'; } else { S.rounds.splice(Number(i), 1); save(); renderRounds(); } };
 
 /* ---------- 2. Live watch ---------- */
 const LIVE = {
@@ -212,7 +290,8 @@ const LIVE = {
 };
 $('#live').innerHTML = `
   <h2>Live watch</h2>
-  <p>Shares your VCM Scanner window with this page and warns you about knock, lean fueling, heat and injector limits. Nothing leaves this computer. Someone else should be driving.</p>
+  <div id="hosted" hidden><div class="note"><b class="t">Live watch needs the laptop version.</b> A web link isn't allowed to see your screen. Save the file on the laptop that runs VCM Scanner, then open it in Chrome or Edge. It works without internet.</div><div class="row"><button class="pri" id="dl">Save the laptop version</button><span class="small" id="dlmsg" role="status"></span></div></div>
+  <div id="livemain"><p>Shares your VCM Scanner window with this page and warns you about knock, lean fueling, heat and injector limits. Nothing leaves this computer. Someone else should be driving.</p>
   <div id="banner" role="alert">Not watching</div>
   <div class="row" style="margin-bottom:12px"><button class="pri" id="share">Share the VCM Scanner window</button><button id="stopshare" hidden>Stop</button><label class="row small"><input type="checkbox" id="snd" checked> Beep and speak warnings</label><span id="vmsg" class="small dim" role="status"></span></div>
   <div id="lv" hidden>
@@ -220,7 +299,19 @@ $('#live').innerHTML = `
     <div class="row" id="addbar" hidden style="margin-top:10px"><label class="lab">This gauge is<select id="gk"></select></label><button class="pri" id="gadd">Add</button><button id="gcan">Cancel</button></div></div>
     <div id="cover"></div><div class="gauges" id="gs"></div>
     <div class="card" id="evc" hidden style="margin-top:14px"><h3>Warnings this session</h3><table class="list" id="ev"></table></div>
-  </div>`;
+  </div></div>`;
+// On claude.ai the page sits in a frame that blocks screen capture, so offer the standalone file instead.
+if (window.claude && window.claude.use) {
+  $('#hosted').hidden = false; $('#livemain').hidden = true;
+  const dl = $('#dl'), say = t => { $('#dlmsg').textContent = t; };
+  const got = window.claude.use('downloads').catch(() => null);
+  got.then(d => { if (!d) { dl.hidden = true; say('Ask whoever shared this page to send you the laptop file.'); } });
+  dl.onclick = async () => {
+    const d = await got; if (!d) return;
+    try { const r = await fetch('ls-tuner-laptop.html'); if (!r.ok) throw new Error('fetch'); await d.save({ filename: 'ls-tuner.html', data: await r.blob() }); say('Saved. Look in your downloads.'); }
+    catch (e) { say('It wasn\'t saved. Press the button to try again.'); }
+  };
+}
 const video = document.createElement('video'); video.muted = true; video.playsInline = true;
 const frame = document.createElement('canvas'), fx = frame.getContext('2d', { willReadFrequently: true });
 const cv = $('#cv'), cx = cv.getContext('2d');
@@ -344,4 +435,7 @@ $('#gs').onsubmit = e => {
   S.learned = S.learned.concat(shapes).slice(-300); g.dec = (t.split('.')[1] || '').length; g.ok = true; delete live[k]; save(); renderGauges();
 };
 
-show('plan');
+$('#truck').innerHTML = Object.entries(Core.TRUCKS).map(([k, t]) => `<option value="${k}">${t.name}</option>`).join('');
+$('#truck').onchange = e => switchTruck(e.target.value);
+setTruck();
+show(['plan', 'live', 'log', 'rounds'].includes(S.tab) ? S.tab : 'plan');

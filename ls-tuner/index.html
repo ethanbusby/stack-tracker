@@ -4,9 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LS Tuner</title>
+<meta name="claude:search" content="A tuning companion for HP Tuners VCM Suite on two GM trucks: a 2004 Yukon with a 6.0 LS swap and a stock 2011 Suburban. Pick a truck at the top. Load a CSV log to get VE or MAF table corrections to paste into VCM Editor, see knock, lean and idle problems, follow a base tune checklist, and compare each round of changes. A plain workshop tool with tabs and a color-coded fuel table.">
 <style>
 :root{--bg:#f4f5f6;--card:#fff;--fg:#17191c;--dim:#5b626b;--line:#d8dce0;--acc:#0b5cad;--accfg:#fff;--stop:#b3261e;--stopbg:#fdecea;--warn:#8a5300;--warnbg:#fff4e0;--good:#1d6b3a;--add:11,92,173;--cut:196,98,0;color-scheme:light}
-@media(prefers-color-scheme:dark){:root{--bg:#111315;--card:#1a1d20;--fg:#e9ebed;--dim:#9ea6ae;--line:#30353a;--acc:#6db0f2;--accfg:#0c1116;--stop:#ff8a80;--stopbg:#3a1a18;--warn:#f2bd69;--warnbg:#33270f;--good:#74cf95;--add:80,160,240;--cut:240,150,50;color-scheme:dark}}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#111315;--card:#1a1d20;--fg:#e9ebed;--dim:#9ea6ae;--line:#30353a;--acc:#6db0f2;--accfg:#0c1116;--stop:#ff8a80;--stopbg:#3a1a18;--warn:#f2bd69;--warnbg:#33270f;--good:#74cf95;--add:80,160,240;--cut:240,150,50;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#111315;--card:#1a1d20;--fg:#e9ebed;--dim:#9ea6ae;--line:#30353a;--acc:#6db0f2;--accfg:#0c1116;--stop:#ff8a80;--stopbg:#3a1a18;--warn:#f2bd69;--warnbg:#33270f;--good:#74cf95;--add:80,160,240;--cut:240,150,50;color-scheme:dark}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,"Segoe UI",sans-serif}
 header{background:var(--card);border-bottom:1px solid var(--line);padding:10px 20px 0;position:sticky;top:0;z-index:5}
@@ -37,14 +39,16 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}
 .heat td,.heat th{padding:3px 6px;font-size:12px;text-align:right;border:1px solid var(--line);min-width:42px}.heat th{color:var(--dim);font-weight:500;background:var(--card)}.heat .few{color:var(--dim)}.heat .blend{font-style:italic}
 .list td,.list th{padding:7px 12px 7px 0;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}.list th{font-size:13px;color:var(--dim);font-weight:500}
 #stage{position:relative;background:#000;border-radius:6px;overflow:hidden;touch-action:none;cursor:crosshair}#stage canvas{display:block;width:100%}
-#banner{position:sticky;top:92px;z-index:4;border-radius:8px;padding:14px 18px;font-size:22px;font-weight:700;margin-bottom:14px;background:var(--card);border:1px solid var(--line)}#banner.stop{background:#b3261e;color:#fff;border-color:#b3261e}#banner.warn{background:var(--warnbg);color:var(--warn)}#banner small{display:block;font-size:14px;font-weight:400}
+#banner{position:sticky;top:132px;z-index:4;border-radius:8px;padding:14px 18px;font-size:22px;font-weight:700;margin-bottom:14px;background:var(--card);border:1px solid var(--line)}#banner.stop{background:#b3261e;color:#fff;border-color:#b3261e}#banner.warn{background:var(--warnbg);color:var(--warn)}#banner small{display:block;font-size:14px;font-weight:400}
 .gauges{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}.gauge b.v{font-size:28px;font-variant-numeric:tabular-nums}.gauge canvas{max-width:100%;border:1px solid var(--line);display:block;margin:6px 0}
+@media(max-width:600px){main{padding:16px}button,select,input:not([type=checkbox]){min-height:44px;font-size:16px}nav button{font-size:15px}.nums{gap:10px 22px}}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
 <header>
   <h1>LS Tuner<span id="sub"></span></h1>
+  <select id="truck" aria-label="Truck"></select>
   <nav role="tablist" aria-label="Sections">
     <button role="tab" data-tab="plan">1. Base tune</button><button role="tab" data-tab="live">2. Live watch</button><button role="tab" data-tab="log">3. Log &amp; corrections</button><button role="tab" data-tab="rounds">4. Rounds</button>
   </nav>

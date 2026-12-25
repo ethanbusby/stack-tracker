@@ -1,6 +1,6 @@
 # LS Tuner
 
-Companion to HP Tuners VCM Suite for a 6.0 LS build. It does not connect to the PCM or flash anything.
+Companion to HP Tuners VCM Suite for a 2004 Yukon 6.0 swap and a stock 2011 Suburban. It does not connect to the PCM or flash anything.
 
 - **Base tune:** starting values and checklist.
 - **Live watch:** reads gauges from a shared VCM Scanner window and warns about knock, lean fueling, heat and injector duty.
