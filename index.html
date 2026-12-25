@@ -440,7 +440,16 @@ const SCHEDULE = [
 
 let logs = {}, notes = {}, currentView = 'today';
 
-function today() { return new Date().toISOString().split('T')[0]; }
+// Local calendar date (not UTC), so the day rolls over at the user's midnight.
+function dateKey(d) {
+  const p = n => String(n).padStart(2,'0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`;
+}
+function today() { return dateKey(new Date()); }
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
 
 function load() {
   try { logs  = JSON.parse(localStorage.getItem('st_logs')  || '{}'); } catch{logs={};}
@@ -453,7 +462,7 @@ function save() {
 
 function getLast7() {
   const d = []; 
-  for(let i=6;i>=0;i--){const x=new Date();x.setDate(x.getDate()-i);d.push(x.toISOString().split('T')[0]);}
+  for(let i=6;i>=0;i--){const x=new Date();x.setDate(x.getDate()-i);d.push(dateKey(x));}
   return d;
 }
 
@@ -557,7 +566,7 @@ function renderToday(c) {
         onkeydown="if(event.key==='Enter')addNote()" />
       <button class="note-btn" onclick="addNote()">LOG</button>
     </div>
-    ${todayNotes.map(n=>`<div class="note-entry">— ${n}</div>`).join('')}
+    ${todayNotes.map(n=>`<div class="note-entry">— ${escapeHtml(n)}</div>`).join('')}
   </div>`;
 
   c.innerHTML = html;
@@ -624,7 +633,7 @@ function renderHistory(c) {
       <div style="flex:1">
         <div class="hist-day" style="${isToday?'color:#00E5FF':''}">${label}</div>
         <div class="hist-dots">${dots}</div>
-        ${dayNotes.length ? `<div class="hist-subnote">${dayNotes[dayNotes.length-1]}</div>` : ''}
+        ${dayNotes.length ? `<div class="hist-subnote">${escapeHtml(dayNotes[dayNotes.length-1])}</div>` : ''}
       </div>
       <div class="hist-count" style="color:${countColor}">${full?'✓':`${count}/${SUPPLEMENTS.length}`}</div>
     </div>`;
