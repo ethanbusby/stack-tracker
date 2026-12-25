@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LS Tuner</title>
+<style>
+:root{--bg:#f4f5f6;--card:#fff;--fg:#17191c;--dim:#5b626b;--line:#d8dce0;--acc:#0b5cad;--accfg:#fff;--stop:#b3261e;--stopbg:#fdecea;--warn:#8a5300;--warnbg:#fff4e0;--good:#1d6b3a;--add:11,92,173;--cut:196,98,0;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#111315;--card:#1a1d20;--fg:#e9ebed;--dim:#9ea6ae;--line:#30353a;--acc:#6db0f2;--accfg:#0c1116;--stop:#ff8a80;--stopbg:#3a1a18;--warn:#f2bd69;--warnbg:#33270f;--good:#74cf95;--add:80,160,240;--cut:240,150,50;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,"Segoe UI",sans-serif}
+header{background:var(--card);border-bottom:1px solid var(--line);padding:10px 20px 0;position:sticky;top:0;z-index:5}
+header h1{font-size:17px;margin:0 0 6px}header h1 span{color:var(--dim);font-weight:400;margin-left:8px;font-size:14px}
+nav{display:flex;gap:4px;overflow-x:auto}
+nav button{border:0;background:none;color:var(--dim);padding:8px 12px;border-bottom:3px solid transparent;border-radius:0;white-space:nowrap}
+nav button[aria-selected=true]{color:var(--fg);border-color:var(--acc);font-weight:600}
+main{max-width:1240px;margin:0 auto;padding:20px}
+section>h2:first-child{margin-top:0}h2{font-size:19px;margin:28px 0 8px}h3{font-size:15px;margin:0 0 6px}p{margin:0 0 10px;max-width:75ch}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;margin-bottom:14px}
+.dim{color:var(--dim)}.small{font-size:13px}
+button,select,input,textarea{font:inherit;color:inherit}
+button{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:7px 13px;cursor:pointer;min-height:36px}
+button:hover{border-color:var(--acc)}button.pri{background:var(--acc);border-color:var(--acc);color:var(--accfg);font-weight:600}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+input,select,textarea{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;min-height:36px;max-width:100%}
+input[type=checkbox]{min-height:0;width:17px;height:17px;margin:3px 0 0;flex:none;accent-color:var(--acc)}
+textarea{width:100%;font:12px/1.4 ui-monospace,Consolas,monospace}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.row.end{align-items:flex-end}
+.fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:12px}
+.fields label,.lab{display:flex;flex-direction:column;gap:3px;font-size:13px;color:var(--dim)}.fields input,.fields select,.lab select{color:var(--fg);font-size:15px}
+.nums{display:flex;flex-wrap:wrap;gap:10px 32px;margin:0 0 6px}.nums div{min-width:90px}.nums b{display:block;font-size:22px;font-variant-numeric:tabular-nums}.nums span{font-size:13px;color:var(--dim)}
+.check{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line);align-items:flex-start}.check:first-of-type{border-top:0}.check input:checked+div{color:var(--dim)}
+details summary{cursor:pointer;font-weight:600;padding:4px 0}
+.note{border-radius:6px;padding:10px 14px;margin-bottom:10px;background:var(--warnbg)}.note.stop{background:var(--stopbg)}.note b.t{color:var(--warn)}.note.stop b.t{color:var(--stop)}.note.info{background:var(--card);border:1px solid var(--line)}.note.info b.t{color:var(--fg)}
+.drop{border:2px dashed var(--line);border-radius:8px;padding:26px;text-align:center}.drop.on{border-color:var(--acc)}
+.scroll{overflow-x:auto}table{border-collapse:collapse;font-variant-numeric:tabular-nums}
+.heat td,.heat th{padding:3px 6px;font-size:12px;text-align:right;border:1px solid var(--line);min-width:42px}.heat th{color:var(--dim);font-weight:500;background:var(--card)}.heat .few{color:var(--dim)}.heat .blend{font-style:italic}
+.list td,.list th{padding:7px 12px 7px 0;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}.list th{font-size:13px;color:var(--dim);font-weight:500}
+#stage{position:relative;background:#000;border-radius:6px;overflow:hidden;touch-action:none;cursor:crosshair}#stage canvas{display:block;width:100%}
+#banner{position:sticky;top:92px;z-index:4;border-radius:8px;padding:14px 18px;font-size:22px;font-weight:700;margin-bottom:14px;background:var(--card);border:1px solid var(--line)}#banner.stop{background:#b3261e;color:#fff;border-color:#b3261e}#banner.warn{background:var(--warnbg);color:var(--warn)}#banner small{display:block;font-size:14px;font-weight:400}
+.gauges{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}.gauge b.v{font-size:28px;font-variant-numeric:tabular-nums}.gauge canvas{max-width:100%;border:1px solid var(--line);display:block;margin:6px 0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>LS Tuner<span id="sub"></span></h1>
+  <nav role="tablist" aria-label="Sections">
+    <button role="tab" data-tab="plan">1. Base tune</button><button role="tab" data-tab="live">2. Live watch</button><button role="tab" data-tab="log">3. Log &amp; corrections</button><button role="tab" data-tab="rounds">4. Rounds</button>
+  </nav>
+</header>
+<main>
+<section id="plan"></section>
+<section id="live" hidden></section>
+<section id="log" hidden></section>
+<section id="rounds" hidden></section>
+</main>
+<script src="core.js"></script>
+<script src="reader.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
